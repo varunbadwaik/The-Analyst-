@@ -60,15 +60,16 @@ function parseFile(file) {
 
 /* ─── AI Backend (OpenRouter) ─── */
 const FREE_MODELS = [
-    "openrouter/auto",
-    "meta-llama/llama-3.3-70b-instruct:free",
     "google/gemini-2.0-flash-exp:free",
-    "nvidia/llama-3.1-nemotron-70b-instruct:free",
-    "qwen/qwen3-8b:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "qwen/qwen-2.5-coder-32b-instruct:free",
+    "deepseek/deepseek-r1:free",
+    "openrouter/auto",
 ];
 
 async function callAI(apiKey, messages, maxTokens = 4096) {
     let lastError = null;
+    let authError = null;
     for (const model of FREE_MODELS) {
         try {
             console.log(`[DataForge] Trying ${model}...`);
@@ -78,12 +79,21 @@ async function callAI(apiKey, messages, maxTokens = 4096) {
                 body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.7 })
             });
             const data = await res.json();
-            if (data.error) { lastError = data.error.message || JSON.stringify(data.error); continue; }
+            if (data.error) {
+                const errMsg = data.error.message || JSON.stringify(data.error);
+                lastError = errMsg;
+                if (res.status === 401 || errMsg.toLowerCase().includes("key") || errMsg.toLowerCase().includes("unauthorized")) {
+                    authError = `Invalid or missing OpenRouter API key (${errMsg})`;
+                    break;
+                }
+                continue;
+            }
             console.log(`[DataForge] Success with ${model}`);
             return data.choices?.[0]?.message?.content || "";
         } catch (e) { lastError = e.message; }
     }
-    throw new Error(lastError || "All models failed.");
+    if (authError) throw new Error(authError);
+    throw new Error(lastError || "All free AI models failed. Please check your API key.");
 }
 
 async function analyzeWithGemini(parsedData, fileName, apiKey) {
